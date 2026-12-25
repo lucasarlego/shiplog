@@ -76,6 +76,7 @@ class ContextoPrompt:
     link_artigo: str | None = None
     titulo_artigo: str | None = None
     descricao: str = ""
+    lab: str = ""  # contexto de um lab puxado da vitrine (spec 010); vazio nos outros projetos
     perfil_profissional: str = ""
     extras: dict[str, Any] = field(default_factory=dict)
     # "headless": o Shiplog chama o Claude CLI (spec 003). "sessao": o modelo de uma sessão do Claude Code escreve
@@ -107,17 +108,28 @@ def _bloco_livre(ctx: ContextoPrompt) -> str:
     return "\n".join(partes)
 
 
+def _repositorio_lab(ctx: ContextoPrompt) -> str:
+    if ctx.url:
+        return f"{ctx.url} (público, só deste lab: convide o leitor a conhecer o código por este link)"
+    return "(privado: não coloque link nem diga que o código está disponível)"
+
+
+def _bloco_lab(ctx: ContextoPrompt) -> list[str]:
+    return ["\n### Sobre o lab", ctx.lab.strip()] if ctx.lab.strip() else []
+
+
 def _bloco_sessao(ctx: ContextoPrompt) -> str:
     """Projeto visto de uma sessão do Claude Code (spec 009): os dados da pasta vão em `material`, fora do texto."""
     partes = [
         "## Projeto",
         f"- Nome: {ctx.nome}",
-        f"- Repositório: {ctx.url or '(sem remoto: projeto local)'}",
+        f"- Repositório: {_repositorio_lab(ctx) if ctx.lab else ctx.url or '(sem remoto: projeto local)'}",
         f"- Pasta: {ctx.caminho or '(não informada)'}",
         f"- Branch: {ctx.branch or '(desconhecida)'}",
         f"- Commit atual (HEAD): {ctx.commit or '(desconhecido)'}",
         "\n### Notas do autor (contexto que não está no código)",
         ctx.notas.strip() or "(nenhuma)",
+        *_bloco_lab(ctx),
         "\nO estado da pasta (commits desde o último post, diff --stat, arquivos não commitados, README, "
         "estrutura e dependências) está no campo `material` desta resposta.",
     ]
@@ -130,9 +142,11 @@ def _bloco_projeto(ctx: ContextoPrompt) -> str:
     partes = [
         "## Projeto",
         f"- Nome: {ctx.nome}",
-        f"- Repositório: {ctx.url}",
-        f"- Branch: {ctx.branch or '(padrão do remoto)'}",
-        f"- Commit analisado: {ctx.commit or '(desconhecido)'}",
+        *([f"- Repositório: {_repositorio_lab(ctx)}"] if ctx.lab else [
+            f"- Repositório: {ctx.url}",
+            f"- Branch: {ctx.branch or '(padrão do remoto)'}",
+            f"- Commit analisado: {ctx.commit or '(desconhecido)'}",
+        ]),
     ]
     if md.parcial:
         partes.append(
@@ -140,6 +154,7 @@ def _bloco_projeto(ctx: ContextoPrompt) -> str:
         )
     partes.append("\n### Notas do autor (contexto que não está no código)")
     partes.append(ctx.notas.strip() or "(nenhuma)")
+    partes += _bloco_lab(ctx)
     partes.append(f"\n### README ({md.readme_arquivo or 'não encontrado'})")
     partes.append(md.readme.strip() if md.readme else "(sem README)")
     partes.append("\n### Estrutura de diretórios (parcial, ignorando dependências e builds)")

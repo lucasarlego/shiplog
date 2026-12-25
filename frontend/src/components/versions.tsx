@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion } from "motion/react";
-import { Columns2, Link2, Pencil, SlidersHorizontal, Sparkles, Terminal } from "lucide-react";
+import { Columns2, Languages, Link2, Pencil, SlidersHorizontal, Sparkles, Terminal } from "lucide-react";
 import type { Artigo, Post } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { dataHora } from "@/lib/format";
@@ -10,15 +10,22 @@ import { Dialog } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Card, Field } from "./ui/misc";
 import type { Opcao } from "./ui/select";
-import { OP_FORMATO, OP_IDIOMA, OP_PUBLICO, OP_TAMANHO, OP_TOM } from "./generation";
+import { OP_FORMATO, OP_IDIOMA_VERSAO, OP_PUBLICO, OP_TAMANHO, OP_TOM } from "./generation";
 
 type V = Post | Artigo;
 type TipoVersao = "post" | "artigo";
 
 const CAMPOS: Record<TipoVersao, [string, string, Opcao[]][]> = {
-  post: [["tom", "Tom", OP_TOM], ["tamanho", "Tamanho", OP_TAMANHO], ["idioma", "Idioma", OP_IDIOMA]],
-  artigo: [["formato", "Formato", OP_FORMATO], ["publico", "Público", OP_PUBLICO], ["idioma", "Idioma", OP_IDIOMA]],
+  post: [["tom", "Tom", OP_TOM], ["tamanho", "Tamanho", OP_TAMANHO], ["idioma", "Idioma", OP_IDIOMA_VERSAO]],
+  artigo: [["formato", "Formato", OP_FORMATO], ["publico", "Público", OP_PUBLICO], ["idioma", "Idioma", OP_IDIOMA_VERSAO]],
 };
+
+/** De onde veio a versão, para a lista e a comparação. */
+function procedencia(v: V) {
+  if (v.editado_manualmente) return { Icone: Pencil, texto: "Editado" };
+  if (v.fonte === "claude_code") return { Icone: Terminal, texto: "via Claude Code" };
+  return v.traducao ? { Icone: Languages, texto: "Traduzido" } : { Icone: Sparkles, texto: "Gerado" };
+}
 
 const tipoDe = (v: V): TipoVersao => ("texto" in v ? "post" : "artigo");
 
@@ -74,7 +81,9 @@ export function ParametrosVersao({ versao }: { versao: V }) {
           ? "Edição manual: mantém as configurações da versão de origem."
           : versao.fonte === "claude_code"
             ? "Escrita pelo Claude Code com o prompt e as regras do Shiplog."
-            : "Gerada pelo Shiplog."}
+            : versao.traducao
+              ? "Traduzida pelo Shiplog a partir de outra versão."
+              : "Gerada pelo Shiplog."}
       </p>
     </Card>
   );
@@ -104,6 +113,7 @@ export function VersionList<T extends V>({
       <div className="flex flex-col gap-1" role="listbox" aria-label="Versões">
         {versoes.map((v) => {
           const sel = v.id === selecionada;
+          const { Icone, texto } = procedencia(v);
           return (
             <button
               key={v.id}
@@ -121,8 +131,7 @@ export function VersionList<T extends V>({
                 <StatusBadge status={v.status} className="ml-auto" />
               </div>
               <div className="flex items-center gap-1 text-xs text-fg-subtle">
-                {v.editado_manualmente ? <Pencil className="size-3" /> : v.fonte === "claude_code" ? <Terminal className="size-3" /> : <Sparkles className="size-3" />}
-                {v.editado_manualmente ? "Editado" : v.fonte === "claude_code" ? "via Claude Code" : "Gerado"} · {dataHora(v.criado_em)}
+                <Icone className="size-3" /> {texto} · {dataHora(v.criado_em)}
               </div>
               {parametrosDe(v).length > 0 && (
                 <div className="text-xs text-fg-muted">{parametrosDe(v).map((i) => i.label).join(" · ")}</div>
@@ -163,7 +172,7 @@ export function CompareDialog<T extends V>({
       >
         {versoes.map((x) => (
           <option key={x.id} value={x.id}>
-            v{x.versao} — {x.editado_manualmente ? "editado" : "gerado"} — {x.status}
+            v{x.versao} — {procedencia(x).texto.toLowerCase()} — {x.status}
           </option>
         ))}
       </select>

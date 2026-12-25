@@ -12,6 +12,14 @@
 
 no painel, troque para **Descrever** e conte o que você fez. O Claude escreve só com base no seu texto, sem acesso a arquivos (artigos exigem repositório).
 
+## Traduzir um post ou artigo
+
+Abra a versão que quer traduzir, clique em **Traduzir** e escolha português, inglês ou espanhol. A tradução entra como uma nova versão, e o original não muda. Dá para marcar os dois como publicados, cada um com o seu link.
+
+- Nos artigos, os blocos de código voltam idênticos, inclusive os comentários dentro deles. Links não podem sumir: se faltar algum, o Shiplog pede uma correção.
+- Se o post leva o link do artigo e a tradução do artigo já está publicada, o post traduzido usa o link dela. Por isso, traduza e publique o artigo antes.
+- O painel continua mostrando a situação do texto original.
+
 ## Comentários em posts de outras pessoas
 
 no menu **Comentários**, cole o texto do post, cole prints com `Ctrl+V`, escolha o objetivo (acrescentar, apoiar, perguntar, contrapor) e copie uma das 3 sugestões.

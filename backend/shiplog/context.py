@@ -6,11 +6,12 @@ import os
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .config import HOST, Paths, resolve_port
+from .config import HOST, Paths, resolve_port, resolve_vitrine
 from .services import metadata
 from .services.generation import GenerationService
 from .services.health import HealthService, skill_instalada
 from .services.jobs import JobQueue
+from .services.labs import LabService
 from .services.llm.base import LLMProvider
 from .services.llm.claude_cli import ClaudeCliProvider
 from .services.comments import CommentService
@@ -47,6 +48,7 @@ class AppContext:
     profile: ProfileService
     comments: CommentService
     contexto: ContextService
+    labs: LabService
     reinicio_necessario: bool = False
 
 
@@ -83,4 +85,5 @@ def build_context(
     profile = ProfileService(dao, paths.data_dir / "perfil", llm, health.get)
     comments = CommentService(dao, paths.data_dir / "comentarios", llm, health.get)
     contexto = ContextService(dao, projects, comments, f"http://{HOST}:{resolve_port()}")
-    return AppContext(paths, db, dao, versions, projects, health, gen, jobs, profile, comments, contexto)
+    labs = LabService(dao, projects, resolve_vitrine())
+    return AppContext(paths, db, dao, versions, projects, health, gen, jobs, profile, comments, contexto, labs)

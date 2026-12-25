@@ -12,6 +12,7 @@ import { dur, ease } from "@/lib/motion";
 import { Button } from "./ui/button";
 import { Textarea } from "./ui/input";
 import { Card, Tooltip } from "./ui/misc";
+import { TranslateButton } from "./translate";
 import { ParametrosVersao, PublishDialog } from "./versions";
 
 /** Contador de caracteres com limite do LinkedIn (RF-19). */
@@ -105,7 +106,7 @@ function primeiroParagrafo(t: string) {
   return i === -1 ? t.length : i;
 }
 
-export function PostEditor({ post, novo }: { post: Post; novo: boolean }) {
+export function PostEditor({ post, novo, ocupado, onTraduzir }: { post: Post; novo: boolean; ocupado: boolean; onTraduzir: () => void }) {
   const qc = useQueryClient();
   const [texto, setTexto] = useState(post.texto);
   const [hashtags, setHashtags] = useState(post.hashtags);
@@ -222,7 +223,8 @@ export function PostEditor({ post, novo }: { post: Post; novo: boolean }) {
               </Button>
             </>
           )}
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex flex-wrap gap-2">
+            <TranslateButton versao={post} disabled={sujo || ocupado} onStarted={onTraduzir} />
             {post.status === "rascunho" && (
               <Button variant="outline" onClick={() => status.mutate({ s: "pronto" })} loading={status.isPending && status.variables?.s === "pronto"} disabled={sujo}>
                 <CircleDot /> Marcar como pronto

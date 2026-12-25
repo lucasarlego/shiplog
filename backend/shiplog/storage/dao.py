@@ -94,6 +94,9 @@ class Dao:
     def projeto_por_url(self, url_normalizada: str) -> dict[str, Any] | None:
         return self._one("SELECT * FROM projetos WHERE url_normalizada = ?", (url_normalizada,))
 
+    def projeto_por_lab(self, lab_id: str) -> dict[str, Any] | None:
+        return self._one("SELECT * FROM projetos WHERE lab_id = ?", (lab_id,))
+
     def listar_projetos(self, incluir_arquivados: bool = False) -> list[dict[str, Any]]:
         where = "" if incluir_arquivados else "WHERE arquivado = 0"
         return self._all(f"SELECT * FROM projetos {where} ORDER BY COALESCE(ultima_analise_em, criado_em) DESC, id DESC")
@@ -121,7 +124,7 @@ class Dao:
     def listar_geracoes(self, projeto_id: int) -> list[dict[str, Any]]:
         return self._all(
             "SELECT id, projeto_id, tipo, status, commit_hash, parametros, instrucoes_extras, erro, erro_codigo, "
-            "acao_sugerida, avisos, resultado_id, tentativas, duracao_ms, criado_em, iniciado_em, finalizado_em "
+            "acao_sugerida, avisos, resultado_id, base_versao_id, traducao, tentativas, duracao_ms, criado_em, iniciado_em, finalizado_em "
             "FROM geracoes WHERE projeto_id = ? ORDER BY id DESC",
             (projeto_id,),
         )
@@ -176,13 +179,26 @@ class Dao:
         return self._all(f"SELECT * FROM {tabela} WHERE projeto_id = ? ORDER BY versao DESC", (projeto_id,))
 
     def ultima_versao(self, tabela: str, projeto_id: int) -> dict[str, Any] | None:
-        return self._one(f"SELECT * FROM {tabela} WHERE projeto_id = ? ORDER BY versao DESC LIMIT 1", (projeto_id,))
+        """Última versão do texto original: a tradução não muda a situação do projeto (spec 011)."""
+        return self._one(f"SELECT * FROM {tabela} WHERE projeto_id = ? AND traducao = '' ORDER BY versao DESC LIMIT 1",
+                         (projeto_id,))
 
-    def publicada(self, tabela: str, projeto_id: int) -> dict[str, Any] | None:
+    def publicada(self, tabela: str, projeto_id: int, idioma: str = "") -> dict[str, Any] | None:
+        """Publicada mais recente; com `idioma`, prefere a tradução nele. Sem ela, a original."""
         return self._one(
-            f"SELECT * FROM {tabela} WHERE projeto_id = ? AND status = 'publicado' ORDER BY rodada DESC LIMIT 1",
-            (projeto_id,),
+            f"SELECT * FROM {tabela} WHERE projeto_id = ? AND status = 'publicado' "
+            "ORDER BY rodada DESC, traducao = ? DESC, traducao = '' DESC LIMIT 1",
+            (projeto_id, idioma),
         )
+
+    def links_traduzidos(self, projeto_id: int, idioma: str) -> dict[str, str]:
+        """Link do artigo publicado -> link da tradução publicada dele no idioma."""
+        linhas = self.db.conn.execute(
+            "SELECT o.link_medium, t.link_medium FROM artigos t JOIN artigos o "
+            "ON o.projeto_id = t.projeto_id AND o.rodada = t.rodada AND o.traducao != t.traducao "
+            "WHERE t.projeto_id = ? AND t.traducao = ? AND t.status = 'publicado' AND o.status = 'publicado' "
+            "AND t.link_medium IS NOT NULL AND o.link_medium IS NOT NULL", (projeto_id, idioma))
+        return {a: b for a, b in linhas}
 
     def rodada_atual(self, tabela: str, projeto_id: int) -> int:
         r = self.db.conn.execute(f"SELECT COALESCE(MAX(rodada), 1) FROM {tabela} WHERE projeto_id = ?", (projeto_id,)).fetchone()

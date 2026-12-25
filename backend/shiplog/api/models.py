@@ -41,6 +41,10 @@ class GeracaoCriar(BaseModel):
     atualizacao: bool = False
 
 
+class TraduzirIn(BaseModel):
+    idioma: str
+
+
 class PostVersao(BaseModel):
     texto: str = Field(min_length=1)
     hashtags: list[str] | None = None

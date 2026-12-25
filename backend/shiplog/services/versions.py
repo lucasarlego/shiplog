@@ -42,6 +42,12 @@ def _parametros(tipo: Tipo, p: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+def _traducao_herdada(base: dict[str, Any] | None, parametros: dict[str, Any] | None) -> str:
+    """Refazer uma tradução no mesmo idioma continua sendo tradução (spec 011)."""
+    t = (base or {}).get("traducao") or ""
+    return t if t and (parametros or {}).get("idioma") == t else ""
+
+
 class VersionService:
     def __init__(self, dao: Dao) -> None:
         self.dao = dao
@@ -79,10 +85,12 @@ class VersionService:
         if tipo == "post" and "post" in conteudo and "texto" not in conteudo:
             conteudo = {**conteudo, "texto": conteudo["post"]}
         fields = {k: conteudo[k] for k in EDITAVEIS[tipo] if k in conteudo}
-        g = self.dao.geracao(geracao_id)
+        g = self.dao.geracao(geracao_id) or {}
+        base = self.dao.versao(TABELA[tipo], origem_id) if origem_id else None
         fields.update(projeto_id=projeto_id, geracao_id=geracao_id, rodada=rodada,
                       origem_id=origem_id, status="rascunho", editado_manualmente=False,
-                      parametros=(g or {}).get("parametros") or {}, instrucoes_extras=(g or {}).get("instrucoes_extras") or "")
+                      parametros=g.get("parametros") or {}, instrucoes_extras=g.get("instrucoes_extras") or "",
+                      traducao=g.get("traducao") or _traducao_herdada(base, g.get("parametros")))
         return self.dao.inserir_versao(TABELA[tipo], fields)
 
     def criar_externa(self, tipo: Tipo, projeto_id: int, dados: dict[str, Any], raiz: Path | None,
@@ -97,6 +105,7 @@ class VersionService:
         if validos is None:
             raise AppError("validacao", "O conteúdo não passou na validação: " + "; ".join(erros[:8]),
                            "Corrija os itens e chame de novo.", 422, {"erros": erros})
+        base = None
         if base_versao_id is not None:
             base = self.dao.versao(TABELA[tipo], base_versao_id)
             if not base or base["projeto_id"] != projeto_id:
@@ -105,7 +114,7 @@ class VersionService:
         fields.update(projeto_id=projeto_id, geracao_id=None, rodada=self.dao.rodada_atual(TABELA[tipo], projeto_id),
                       origem_id=base_versao_id, status="rascunho", editado_manualmente=False, fonte=fonte,
                       commit_referencia=commit_referencia, parametros=_parametros(tipo, parametros),
-                      instrucoes_extras=(instrucoes_extras or "").strip())
+                      instrucoes_extras=(instrucoes_extras or "").strip(), traducao=_traducao_herdada(base, parametros))
         return self.dao.inserir_versao(TABELA[tipo], fields)
 
     def editar(self, tipo: Tipo, origem_id: int, mudancas: dict[str, Any]) -> int:
@@ -116,7 +125,7 @@ class VersionService:
         fields.update(projeto_id=origem["projeto_id"], geracao_id=origem["geracao_id"], rodada=origem["rodada"],
                       origem_id=origem["id"], status="rascunho", editado_manualmente=True,
                       parametros=origem.get("parametros") or {},
-                      instrucoes_extras=origem.get("instrucoes_extras") or "")
+                      instrucoes_extras=origem.get("instrucoes_extras") or "", traducao=origem["traducao"])
         return self.dao.inserir_versao(TABELA[tipo], fields)
 
     def alterar_status(self, tipo: Tipo, id_: int, status: str, link: str | None = None) -> None:
@@ -135,7 +144,7 @@ class VersionService:
         except sqlite3.IntegrityError as e:
             raise AppError(
                 "conflito_publicado",
-                "Já existe outra versão publicada nesta rodada.",
+                "Já existe outra versão publicada nesta rodada e neste idioma.",
                 "Volte a outra versão para 'pronto' antes, ou gere um post de atualização.",
                 409,
             ) from e

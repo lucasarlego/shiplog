@@ -26,7 +26,7 @@ def historico(dao: Dao, versions: VersionService) -> dict[str, Any]:
     projetos = []
     for p in dao.listar_projetos(incluir_arquivados=True):
         projetos.append({
-            "id": p["id"], "origem": p["origem"], "descricao": p["descricao"], "nome": p["nome"],
+            "id": p["id"], "origem": p["origem"], "lab_id": p["lab_id"], "descricao": p["descricao"], "nome": p["nome"],
             "url_repo": p["url_repo"], "branch": p["branch"], "notas": p["notas"],
             "arquivado": p["arquivado"], "criado_em": p["criado_em"], "ultima_analise_em": p["ultima_analise_em"],
             "posts": versions.listar("post", p["id"]),
@@ -37,6 +37,10 @@ def historico(dao: Dao, versions: VersionService) -> dict[str, Any]:
 
 def historico_json(dao: Dao, versions: VersionService) -> str:
     return json.dumps(historico(dao, versions), ensure_ascii=False, indent=2)
+
+
+def _idioma(v: dict[str, Any]) -> str:
+    return f" (tradução: {v['traducao']})" if v["traducao"] else ""
 
 
 def historico_md(dao: Dao, versions: VersionService) -> str:
@@ -52,13 +56,13 @@ def historico_md(dao: Dao, versions: VersionService) -> str:
             out.append(f"- Notas: {p['notas']}")
         out.append("")
         for v in p["posts"]:
-            out += [f"### Post v{v['versao']} — {STATUS_LABEL[v['status']]}"
+            out += [f"### Post v{v['versao']}{_idioma(v)} — {STATUS_LABEL[v['status']]}"
                     + (f" em {v['publicado_em']}" if v.get("publicado_em") else ""), ""]
             if v.get("link"):
                 out += [f"Link: {v['link']}", ""]
             out += [v["texto"], "", " ".join(v["hashtags"]), ""]
         for v in p["artigos"]:
-            out += [f"### Artigo v{v['versao']} — {v['titulo']} — {STATUS_LABEL[v['status']]}", ""]
+            out += [f"### Artigo v{v['versao']}{_idioma(v)} — {v['titulo']} — {STATUS_LABEL[v['status']]}", ""]
             if v.get("link"):
                 out += [f"Link: {v['link']}", ""]
             out += [f"*{v['subtitulo']}*", "", v["corpo_markdown"], ""]

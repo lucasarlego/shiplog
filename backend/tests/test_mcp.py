@@ -383,7 +383,7 @@ def test_migracao_0006_copia_parametros_da_geracao(tmp_path, monkeypatch):
                  (t,))
     conn.commit()
     monkeypatch.undo()
-    assert dbmod.migrate(conn) == [6]
+    assert dbmod.migrate(conn) == [6, 7, 8]
     rows = conn.execute("SELECT parametros, instrucoes_extras FROM posts ORDER BY versao").fetchall()
     assert [tuple(r) for r in rows] == [('{"tom": "aprendizado"}', "curto"), ("{}", "")]
     conn.close()

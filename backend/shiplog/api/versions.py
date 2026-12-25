@@ -8,7 +8,7 @@ from ..context import AppContext
 from ..services.export import artigo_markdown
 from ..services.projects import slug
 from .deps import get_ctx
-from .models import ArtigoVersao, PostVersao, StatusIn
+from .models import ArtigoVersao, PostVersao, StatusIn, TraduzirIn
 
 router = APIRouter(tags=["posts e artigos"])
 
@@ -32,6 +32,11 @@ def post_editar(vid: int, body: PostVersao, ctx: AppContext = Depends(get_ctx)) 
         mud["hashtags"] = [h if h.startswith("#") else f"#{h}" for h in (x.strip() for x in mud["hashtags"]) if h]
     nid = ctx.versions.editar("post", vid, mud)
     return ctx.versions.apresentar("post", ctx.versions.obter("post", nid))  # type: ignore[return-value]
+
+
+@router.post("/posts/{vid}/translate", status_code=202)
+def post_traduzir(vid: int, body: TraduzirIn, ctx: AppContext = Depends(get_ctx)) -> dict:
+    return ctx.generation.traduzir("post", vid, body.idioma)
 
 
 @router.patch("/posts/{vid}/status")
@@ -58,6 +63,11 @@ def artigo_editar(vid: int, body: ArtigoVersao, ctx: AppContext = Depends(get_ct
     mud["tags"] = [t.strip().lstrip("#") for t in mud["tags"] if t.strip()]
     nid = ctx.versions.editar("artigo", vid, mud)
     return ctx.versions.apresentar("artigo", ctx.versions.obter("artigo", nid))  # type: ignore[return-value]
+
+
+@router.post("/articles/{vid}/translate", status_code=202)
+def artigo_traduzir(vid: int, body: TraduzirIn, ctx: AppContext = Depends(get_ctx)) -> dict:
+    return ctx.generation.traduzir("artigo", vid, body.idioma)
 
 
 @router.patch("/articles/{vid}/status")

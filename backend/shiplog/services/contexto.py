@@ -91,6 +91,10 @@ def _mini_post(v: dict[str, Any] | None) -> dict[str, Any] | None:
             "publicado_em": v.get("publicado_em"), "texto": v.get("texto"), "link": v.get("link_linkedin")}
 
 
+def _contexto_lab(p: dict[str, Any] | None) -> str:
+    return p["descricao"] if p and p["origem"] == "lab" else ""
+
+
 class ContextService:
     def __init__(self, dao: Dao, projects: ProjectService, comments: com.CommentService, url_base: str) -> None:
         self.dao = dao
@@ -112,7 +116,7 @@ class ContextService:
         if projeto_id is None:
             raise AppError("validacao", "Informe `caminho` (pasta do projeto), `projeto_id` ou `descricao`.", None, 422)
         p = self.projects.detalhe(projeto_id)
-        pasta = workspace.resolver(p["caminho_local"]) if p["origem"] == "local" and p["caminho_local"] else None
+        pasta = workspace.resolver(p["caminho_local"]) if p["origem"] in ("local", "lab") and p["caminho_local"] else None
         return p, pasta
 
     # -- post -----------------------------------------------------------------
@@ -144,7 +148,7 @@ class ContextService:
                     "Sem a pasta local deste projeto: passe `caminho` para incluir commits e alterações pendentes."]}
             ult = self.dao.ultima_versao("posts", projeto["id"])
             pub = self.dao.publicada("posts", projeto["id"])
-            art = self.dao.publicada("artigos", projeto["id"])
+            art = self.dao.publicada("artigos", projeto["id"], params["idioma"])
             if params["incluir_link_artigo"] and art and art.get("link_medium"):
                 link_art, titulo_art = art["link_medium"], art["titulo"]
         base = self._versao_base("posts", projeto, base_versao_id)
@@ -156,7 +160,7 @@ class ContextService:
             perfil_profissional=cfg["perfil_profissional"], parametros=params, instrucoes_extras=instrucoes_extras,
             versao_anterior=base, link_artigo=link_art, titulo_artigo=titulo_art,
             descricao=material.get("descricao", "") if material.get("tipo") == "descricao" else "",
-            modo="sessao", caminho=material.get("caminho"))
+            modo="sessao", caminho=material.get("caminho"), lab=_contexto_lab(projeto))
         conf = confirmacao_parametros("post_context", mapas, parametros, params, confirmacao)
         return {
             "tarefa": "Escreva um post do LinkedIn sobre o trabalho descrito no material (e no que vocês fizeram nesta "
@@ -197,7 +201,8 @@ class ContextService:
             nome=projeto["nome"], url=projeto["url_repo"], branch=material.get("branch"), commit=material.get("head"),
             notas=projeto.get("notas") or "", metadados=None, prompt_base=cfg["prompt_base"],
             perfil_voz=cfg["perfil_voz"], perfil_profissional=cfg["perfil_profissional"], parametros=params,
-            instrucoes_extras=instrucoes_extras, versao_anterior=base, modo="sessao", caminho=material.get("caminho"))
+            instrucoes_extras=instrucoes_extras, versao_anterior=base, modo="sessao", caminho=material.get("caminho"),
+            lab=_contexto_lab(projeto))
         conf = confirmacao_parametros("article_context", mapas, parametros, params, confirmacao)
         return {
             "tarefa": "Escreva um artigo para o Medium sobre este projeto, com trechos reais do código.",

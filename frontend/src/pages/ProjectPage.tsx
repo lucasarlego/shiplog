@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
-import { ArrowLeft, ExternalLink, FileText, Folder, Terminal, GitBranch, GitCommitHorizontal, Megaphone, Pencil, PenLine, StickyNote, Trash2, Check } from "lucide-react";
+import { ArrowLeft, ExternalLink, FileText, FlaskConical, Folder, Terminal, GitBranch, GitCommitHorizontal, Megaphone, Pencil, PenLine, RefreshCw, StickyNote, Trash2, Check } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import type { Artigo, Job, Post, Projeto, TipoGeracao } from "@/lib/types";
@@ -15,6 +15,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { TabsList } from "@/components/ui/tabs";
 import { NewCommitsBadge, StatusBadge } from "@/components/status";
 import { AvisosJob, JobError, JobStepper } from "@/components/job";
+import { usePuxarLab } from "@/components/labs";
 import { GenerationPanel } from "@/components/generation";
 import { CompareDialog, VersionList } from "@/components/versions";
 import { PostEditor } from "@/components/post";
@@ -40,6 +41,7 @@ function Header({ p }: { p: Projeto }) {
   const [manter, setManter] = useState(false);
   const livre = p.origem === "livre";
   const url = p.url_repo ?? "";
+  const puxar = usePuxarLab();
   const editar = useMutation({
     mutationFn: (b: { nome?: string; branch?: string }) => api.editarProjeto(p.id, b),
     onSuccess: (np) => {
@@ -91,6 +93,16 @@ function Header({ p }: { p: Projeto }) {
             <span className="inline-flex items-center gap-1"><PenLine className="size-3.5" /> Sem repositório</span>
             <span className="text-xs">{p.ultima_analise_em ? `Gerado ${relativo(p.ultima_analise_em)}` : "Ainda não gerado"}</span>
           </div>
+        ) : p.origem === "lab" ? (
+          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-muted">
+            <span className="inline-flex items-center gap-1"><FlaskConical className="size-3.5" /> Lab da vitrine</span>
+            {url && (
+              <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 truncate hover:text-fg">
+                {url} <ExternalLink className="size-3" />
+              </a>
+            )}
+            <span className="text-xs">{p.ultima_analise_em ? `Gerado ${relativo(p.ultima_analise_em)}` : "Ainda não gerado"}</span>
+          </div>
         ) : (
         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-fg-muted">
           <a href={url.startsWith("http") ? url : undefined} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 truncate hover:text-fg">
@@ -109,6 +121,11 @@ function Header({ p }: { p: Projeto }) {
         </div>
         )}
       </div>
+      {p.lab_id && (
+        <Button variant="soft" size="sm" onClick={() => puxar.mutate(p.lab_id!)} loading={puxar.isPending}>
+          <RefreshCw /> Puxar de novo
+        </Button>
+      )}
       <Button variant="ghost" size="sm" onClick={() => setDelOpen(true)}>
         <Trash2 /> Excluir
       </Button>
@@ -122,7 +139,7 @@ function Header({ p }: { p: Projeto }) {
           </div>
         </form>
       </Dialog>
-      <Dialog open={delOpen} onOpenChange={setDelOpen} title={`Excluir ${p.nome}?`} description={livre ? "Os posts gerados a partir desta descrição serão apagados." : p.origem === "local" ? "Só o registro no Shiplog é apagado. A pasta do projeto não é tocada." : "O clone local será removido. Nada é apagado no repositório remoto."}>
+      <Dialog open={delOpen} onOpenChange={setDelOpen} title={`Excluir ${p.nome}?`} description={livre ? "Os posts gerados a partir desta descrição serão apagados." : p.origem === "local" ? "Só o registro no Shiplog é apagado. A pasta do projeto não é tocada." : p.origem === "lab" ? "A cópia do lab no Shiplog será removida. O lab original não é tocado." : "O clone local será removido. Nada é apagado no repositório remoto."}>
         <div className="flex flex-col gap-4">
           <label className="flex items-center justify-between gap-3 rounded-md border border-border p-3 text-sm">
             <span>
@@ -255,6 +272,7 @@ function Workspace<T extends Post | Artigo>({
     }
   }, [ultimoJob]);
 
+  const aoIniciar = () => { jobVisto.current = jobVisto.current ?? -1; };
   const atual = useMemo(() => versoes?.find((v) => v.id === sel) ?? versoes?.[0], [versoes, sel]);
   const mostrarErro =
     !jobAtivo && ultimoJob && (ultimoJob.status === "erro" || ultimoJob.status === "cancelado") &&
@@ -273,7 +291,7 @@ function Workspace<T extends Post | Artigo>({
           baseVersaoId={atual?.id ?? null}
           temVersoes={!!versoes?.length}
           jobAtivo={!!jobAtivo}
-          onStarted={() => { jobVisto.current = jobVisto.current ?? -1; }}
+          onStarted={aoIniciar}
         />
         )}
         {!!versoes?.length && (
@@ -281,16 +299,16 @@ function Workspace<T extends Post | Artigo>({
         )}
       </aside>
       <section className="flex min-w-0 flex-col gap-4">
-        {jobAtivo && <JobStepper job={jobAtivo} livre={projeto.origem === "livre"} />}
+        {jobAtivo && <JobStepper job={jobAtivo} origem={projeto.origem} />}
         {mostrarErro && ultimoJob && <JobError job={ultimoJob} />}
         {ultimoJob?.status === "concluido" && atual?.geracao_id === ultimoJob.id && <AvisosJob avisos={ultimoJob.avisos} />}
         {carregando ? (
           <div className="space-y-3"><Skeleton className="h-10 w-2/3" /><Skeleton className="h-72" /></div>
         ) : atual ? (
           tipo === "post" ? (
-            <PostEditor post={atual as Post} novo={recem === atual.id} />
+            <PostEditor post={atual as Post} novo={recem === atual.id} ocupado={!!jobAtivo} onTraduzir={aoIniciar} />
           ) : (
-            <ArticleEditor artigo={atual as Artigo} novo={recem === atual.id} />
+            <ArticleEditor artigo={atual as Artigo} novo={recem === atual.id} ocupado={!!jobAtivo} onTraduzir={aoIniciar} />
           )
         ) : (
           !jobAtivo && !mostrarErro && (

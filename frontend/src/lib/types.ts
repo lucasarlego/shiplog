@@ -12,12 +12,13 @@ export interface ApiErro {
 
 export interface MiniVersao { id: number; versao: number; status: StatusVersao; criado_em: string }
 
-export type OrigemProjeto = "repo" | "livre" | "local";
+export type OrigemProjeto = "repo" | "livre" | "local" | "lab";
 export type FonteVersao = "shiplog" | "manual" | "claude_code";
 
 export interface Projeto {
   id: number;
   origem: OrigemProjeto;
+  lab_id: string | null;
   descricao: string;
   nome: string;
   url_repo: string | null;
@@ -36,6 +37,17 @@ export interface Projeto {
   caminho_local?: string | null;
   clone_existe?: boolean;
   rodada_atual?: number;
+}
+
+/** Lab da vitrine de agentes (spec 010). */
+export interface Lab {
+  id: string;
+  nome: string;
+  resumo: string;
+  framework: string;
+  finalizado: boolean;
+  tecnologias: string[];
+  projeto_id: number | null;
 }
 
 export interface Job {
@@ -57,6 +69,8 @@ export interface Job {
   criado_em: string;
   iniciado_em: string | null;
   finalizado_em: string | null;
+  /** Idioma de destino; vazio quando não é tradução. */
+  traducao: string;
 }
 
 interface VersaoBase {
@@ -66,6 +80,7 @@ interface VersaoBase {
   versao: number;
   rodada: number;
   origem_id: number | null;
+  traducao: string;
   status: StatusVersao;
   publicado_em: string | null;
   link: string | null;

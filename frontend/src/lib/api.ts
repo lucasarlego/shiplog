@@ -1,4 +1,4 @@
-import type { ApiErro, Artigo, Comentario, PlataformaComentario, Config, Debug, Health, Job, Projeto, Post, TipoGeracao } from "./types";
+import type { ApiErro, Artigo, Comentario, PlataformaComentario, Config, Debug, Health, Job, Lab, Projeto, Post, TipoGeracao } from "./types";
 
 export class ApiError extends Error {
   constructor(public erro: ApiErro, public status: number) {
@@ -47,6 +47,9 @@ export const api = {
     req<void>("DELETE", `/projects/${id}?manter_historico=${manterHistorico}`),
   checkUpdates: () => req<{ id: number; commits_novos: boolean }[]>("POST", "/projects/check-updates", {}),
 
+  labs: () => req<Lab[]>("GET", "/labs"),
+  puxarLab: (labId: string) => req<Projeto & { criado: boolean }>("POST", `/labs/${encodeURIComponent(labId)}/pull`),
+
   gerar: (
     projetoId: number,
     body: {
@@ -67,12 +70,14 @@ export const api = {
 
   posts: (projetoId: number) => req<Post[]>("GET", `/projects/${projetoId}/posts`),
   salvarPost: (id: number, body: { texto: string; hashtags?: string[] }) => req<Post>("POST", `/posts/${id}/versions`, body),
+  traduzirPost: (id: number, idioma: string) => req<Job>("POST", `/posts/${id}/translate`, { idioma }),
   statusPost: (id: number, status: string, link?: string | null) =>
     req<Post>("PATCH", `/posts/${id}/status`, { status, link: link || null }),
 
   artigos: (projetoId: number) => req<Artigo[]>("GET", `/projects/${projetoId}/articles`),
   salvarArtigo: (id: number, body: { titulo: string; subtitulo: string; corpo_markdown: string; tags: string[] }) =>
     req<Artigo>("POST", `/articles/${id}/versions`, body),
+  traduzirArtigo: (id: number, idioma: string) => req<Job>("POST", `/articles/${id}/translate`, { idioma }),
   statusArtigo: (id: number, status: string, link?: string | null) =>
     req<Artigo>("PATCH", `/articles/${id}/status`, { status, link: link || null }),
   exportArtigoUrl: (id: number) => `/api/articles/${id}/export.md`,

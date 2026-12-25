@@ -147,6 +147,7 @@ class ProjectService:
         return {
             "id": p["id"],
             "origem": p["origem"],
+            "lab_id": p["lab_id"],
             "descricao": p["descricao"],
             "nome": p["nome"],
             "url_repo": p["url_repo"],
@@ -203,6 +204,8 @@ class ProjectService:
             campos["descricao"] = descricao.strip()[:MAX_DESCRICAO]
         if branch is not None and p["origem"] == "local":
             raise AppError("validacao", "Projetos locais usam a branch atual da pasta.", None, 422)
+        if branch is not None and p["origem"] == "lab":
+            raise AppError("validacao", "Labs da vitrine não têm branch.", None, 422)
         if branch is not None and livre:
             raise AppError("validacao", "Posts sem repositório não têm branch.", None, 422)
         if nome is not None:

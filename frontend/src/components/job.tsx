@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, FileSearch, GitBranch, PenLine, RotateCcw, Square, Clock, Bug } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
-import type { Job, StatusJob } from "@/lib/types";
+import type { Job, OrigemProjeto, StatusJob } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { dur, ease } from "@/lib/motion";
 import { duracao } from "@/lib/format";
@@ -20,12 +20,14 @@ const ETAPAS: { key: StatusJob; label: string; icon: typeof Clock }[] = [
 ];
 // Post sem repositório (spec 006): não há clone nem análise.
 const ETAPAS_LIVRE = ETAPAS.filter((e) => e.key !== "clonando" && e.key !== "analisando");
+// Lab da vitrine (spec 010): o código já está na pasta de dados.
+const ETAPAS_LAB = ETAPAS.filter((e) => e.key !== "clonando");
 
 /** Stepper animado de progresso (RUI-09). A etapa ativa é a única animação em loop. */
-export function JobStepper({ job, compact = false, livre = false }: { job: Job; compact?: boolean; livre?: boolean }) {
+export function JobStepper({ job, compact = false, origem }: { job: Job; compact?: boolean; origem: OrigemProjeto }) {
   const reduce = useReducedMotion();
   const qc = useQueryClient();
-  const etapas = livre ? ETAPAS_LIVRE : ETAPAS;
+  const etapas = job.traducao || origem === "livre" ? ETAPAS_LIVRE : origem === "lab" ? ETAPAS_LAB : ETAPAS;
   const idx = etapas.findIndex((e) => e.key === job.status);
   const cancelar = useMutation({
     mutationFn: () => api.cancelar(job.id),
@@ -48,7 +50,7 @@ export function JobStepper({ job, compact = false, livre = false }: { job: Job; 
           />
           <span className="relative inline-flex size-2 rounded-full bg-primary" />
         </span>
-        {etapa.label}
+        {job.traducao && etapa.key === "gerando" ? "Traduzindo" : etapa.label}
         {job.status === "na_fila" && job.posicao_fila > 1 ? ` · ${job.posicao_fila}º na fila` : "…"}
       </div>
     );
@@ -58,7 +60,7 @@ export function JobStepper({ job, compact = false, livre = false }: { job: Job; 
     <div className="rounded-lg border border-grad p-4 shadow-md border" role="status" aria-live="polite">
       <div className="mb-4 flex items-center justify-between">
         <div className="text-sm font-medium">
-          Gerando {job.tipo === "post" ? "post" : "artigo"}
+          {job.traducao ? "Traduzindo" : "Gerando"} {job.tipo === "post" ? "post" : "artigo"}
           {job.status === "na_fila" && job.posicao_fila > 1 && (
             <span className="ml-2 text-fg-subtle">· {job.posicao_fila}º na fila</span>
           )}
@@ -94,7 +96,7 @@ export function JobStepper({ job, compact = false, livre = false }: { job: Job; 
                     <Icon className="size-4" />
                   </div>
                 </div>
-                <span className={cn("text-xs", ativo ? "font-medium text-fg" : "text-fg-subtle")}>{e.label}</span>
+                <span className={cn("text-xs", ativo ? "font-medium text-fg" : "text-fg-subtle")}>{job.traducao && e.key === "gerando" ? "Traduzindo" : e.label}</span>
               </div>
               {i < etapas.length - 1 && (
                 <div className="relative mx-2 mb-5 h-0.5 flex-1 overflow-hidden rounded-full bg-surface-3">
@@ -138,7 +140,7 @@ export function JobError({ job, onRetried }: { job: Job; onRetried?: (j: Job) =>
       <div className="flex items-start gap-3">
         <AlertTriangle className={cn("mt-0.5 size-5 shrink-0", cancelado ? "text-fg-subtle" : "text-st-erro")} />
         <div className="min-w-0 flex-1">
-          <div className="font-medium">{cancelado ? "Geração cancelada" : "A geração falhou"}</div>
+          <div className="font-medium">{cancelado ? (job.traducao ? "Tradução cancelada" : "Geração cancelada") : job.traducao ? "A tradução falhou" : "A geração falhou"}</div>
           {!cancelado && <p className="mt-1 text-sm text-fg-muted break-words">{job.erro}</p>}
           {job.acao_sugerida && !cancelado && <p className="mt-1 text-sm font-medium">{job.acao_sugerida}</p>}
           <div className="mt-3 flex flex-wrap gap-2">

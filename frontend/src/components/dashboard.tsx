@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "motion/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Clock, Folder, FolderGit2, GitBranch, Sparkles, Link2, PenLine } from "lucide-react";
+import { ArrowRight, Clock, FlaskConical, Folder, FolderGit2, GitBranch, Sparkles, Link2, PenLine } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import type { ApiErro, Job, Projeto } from "@/lib/types";
@@ -13,26 +13,28 @@ import { Button } from "./ui/button";
 import { Kbd } from "./ui/misc";
 import { NewCommitsBadge, StatusBadge, ErrorBadge } from "./status";
 import { JobStepper } from "./job";
+import { LabPicker } from "./labs";
 
-type Modo = "repo" | "descrever";
+type Modo = "repo" | "descrever" | "lab";
+const MODOS: Modo[] = ["repo", "descrever", "lab"];
 const CHAVE_MODO = "shiplog.composer.modo";
 const MIN_DESC = 20;
 const MAX_DESC = 8000;
 
 function lerModo(): Modo {
   try {
-    return localStorage.getItem(CHAVE_MODO) === "descrever" ? "descrever" : "repo";
+    return MODOS.find((m) => m === localStorage.getItem(CHAVE_MODO)) ?? "repo";
   } catch {
     return "repo";
   }
 }
 
-/** Compositor da tela inicial: com repositório ou a partir de uma descrição (spec 006, FR-01). */
+/** Compositor da tela inicial: com repositório, a partir de uma descrição (spec 006, FR-01) ou de um lab (spec 010). */
 export function Composer({ grande = false, podeGerar }: { grande?: boolean; podeGerar: boolean }) {
   const [params, setParams] = useSearchParams();
   const [focar, setFocar] = useState(params.get("modo") === "descrever");
   const [modo, setModoState] = useState<Modo>(() =>
-    params.get("url") ? "repo" : params.get("modo") === "descrever" ? "descrever" : lerModo(),
+    params.get("url") ? "repo" : MODOS.find((m) => m === params.get("modo")) ?? lerModo(),
   );
   const setModo = (m: Modo) => {
     setModoState(m);
@@ -45,9 +47,9 @@ export function Composer({ grande = false, podeGerar }: { grande?: boolean; pode
   };
   // Paleta: /?url=... força o modo repositório; /?modo=descrever abre o modo descrição.
   useEffect(() => {
-    const m = params.get("modo");
+    const m = MODOS.find((x) => x === params.get("modo"));
     if (params.get("url")) setModoState("repo");
-    else if (m === "descrever" || m === "repo") {
+    else if (m) {
       setModo(m);
       setParams({}, { replace: true });
       if (m === "repo") setTimeout(() => document.getElementById("url-input")?.focus(), 50);
@@ -59,7 +61,9 @@ export function Composer({ grande = false, podeGerar }: { grande?: boolean; pode
     <div className="w-full">
       <ModoToggle modo={modo} onChange={setModo} />
       <div className="mt-3">
-        {modo === "repo" ? <UrlBar grande={grande} podeGerar={podeGerar} /> : <DescribeForm grande={grande} podeGerar={podeGerar} autoFocus={focar} />}
+        {modo === "repo" && <UrlBar grande={grande} podeGerar={podeGerar} />}
+        {modo === "descrever" && <DescribeForm grande={grande} podeGerar={podeGerar} autoFocus={focar} />}
+        {modo === "lab" && <LabPicker />}
       </div>
     </div>
   );
@@ -70,6 +74,7 @@ function ModoToggle({ modo, onChange }: { modo: Modo; onChange: (m: Modo) => voi
   const opcoes: { value: Modo; label: string; icon: typeof Link2 }[] = [
     { value: "repo", label: "Repositório", icon: FolderGit2 },
     { value: "descrever", label: "Descrever", icon: PenLine },
+    { value: "lab", label: "Puxar lab", icon: FlaskConical },
   ];
   return (
     <div role="radiogroup" aria-label="Como começar o post" className="inline-flex rounded-lg border border-border bg-surface-2 p-0.5">
@@ -309,7 +314,8 @@ export function ProjectCard({ p, job }: { p: Projeto; job?: Job }) {
   const ativo = job ?? null;
   const livre = p.origem === "livre";
   const local = p.origem === "local";
-  const Icone = livre ? PenLine : local ? Folder : FolderGit2;
+  const lab = p.origem === "lab";
+  const Icone = livre ? PenLine : local ? Folder : lab ? FlaskConical : FolderGit2;
   return (
     <motion.div variants={fadeUp} layout="position">
       <Link
@@ -327,7 +333,7 @@ export function ProjectCard({ p, job }: { p: Projeto; job?: Job }) {
           <div className="min-w-0 flex-1">
             <div className="truncate font-semibold tracking-tight">{p.nome}</div>
             <div className="truncate text-xs text-fg-subtle">
-              {livre ? "Sem repositório" : local ? (p.caminho_local ?? "Pasta local") : (p.url_repo ?? "").replace(/^https?:\/\//, "")}
+              {livre ? "Sem repositório" : local ? (p.caminho_local ?? "Pasta local") : lab ? "Lab da vitrine" : (p.url_repo ?? "").replace(/^https?:\/\//, "")}
             </div>
           </div>
           <ArrowRight className="size-4 shrink-0 text-fg-subtle opacity-0 transition-opacity duration-fast group-hover:opacity-100" />
@@ -344,13 +350,13 @@ export function ProjectCard({ p, job }: { p: Projeto; job?: Job }) {
         </div>
         <div className="mt-auto flex items-center justify-between gap-2 text-xs text-fg-subtle">
           {ativo ? (
-            ativo.status === "erro" ? <ErrorBadge /> : <JobStepper job={ativo} compact livre={livre} />
+            ativo.status === "erro" ? <ErrorBadge /> : <JobStepper job={ativo} compact origem={p.origem} />
           ) : (
             <span className="inline-flex items-center gap-1">
               <Clock className="size-3.5" />{" "}
               {p.ultima_analise_em
-                ? `${livre ? "Gerado" : "Analisado"} ${relativo(p.ultima_analise_em)}`
-                : livre ? "Ainda não gerado" : "Ainda não analisado"}
+                ? `${livre || lab ? "Gerado" : "Analisado"} ${relativo(p.ultima_analise_em)}`
+                : livre || lab ? "Ainda não gerado" : "Ainda não analisado"}
             </span>
           )}
           {p.branch && (

@@ -67,7 +67,33 @@ class PostExterno(BaseModel):
         return [h.strip() for h in v if h.strip()]
 
 
-MODELOS: dict[str, type[BaseModel]] = {"post": PostResposta, "artigo": ArtigoResposta, "post_externo": PostExterno}
+class PostTraducao(BaseModel):
+    """Tradução (spec 011): os mesmos campos do original, que pode ter sido editado; por isso aceita listas vazias."""
+    texto: str = Field(min_length=1)
+    hooks_alternativos: list[str]
+    hashtags: list[str] = Field(max_length=10)
+    resumo_tecnico: str
+    destaques: list[str]
+
+    @field_validator("hashtags")
+    @classmethod
+    def _hashtags(cls, v: list[str]) -> list[str]:
+        limpas = (h.strip().lstrip("#").replace(" ", "") for h in v)
+        return [f"#{h}" for h in limpas if h]
+
+
+class ArtigoTraducao(BaseModel):
+    titulo: str = Field(min_length=1)
+    subtitulo: str
+    corpo_markdown: str = Field(min_length=1)
+    tags: list[str] = Field(max_length=5)
+    sugestoes_de_imagens: list[str]
+
+
+MODELOS: dict[str, type[BaseModel]] = {
+    "post": PostResposta, "artigo": ArtigoResposta, "post_externo": PostExterno,
+    "traducao_post": PostTraducao, "traducao_artigo": ArtigoTraducao,
+}
 
 _LINHAS = re.compile(r"^\s*(\d+)\s*(?:[-–]\s*(\d+))?\s*$")
 

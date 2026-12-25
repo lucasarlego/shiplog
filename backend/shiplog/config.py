@@ -12,6 +12,7 @@ from pathlib import Path
 
 HOST = "127.0.0.1"  # RNF-01: fixo, sem opção de alterar.
 DEFAULT_PORT = 8765
+VITRINE_PADRAO = "http://127.0.0.1:8000"  # vitrine de agentes, de onde os labs são puxados (spec 010)
 
 
 def default_root() -> Path:
@@ -49,6 +50,10 @@ def resolve_port() -> int:
         return int(os.environ.get("SHIPLOG_PORT", DEFAULT_PORT))
     except ValueError:
         return DEFAULT_PORT
+
+
+def resolve_vitrine() -> str:
+    return os.environ.get("SHIPLOG_VITRINE_URL") or VITRINE_PADRAO
 
 
 @dataclass(frozen=True)

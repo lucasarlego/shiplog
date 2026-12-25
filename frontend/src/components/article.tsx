@@ -13,6 +13,7 @@ import { dur, ease } from "@/lib/motion";
 import { Button } from "./ui/button";
 import { Input, Textarea } from "./ui/input";
 import { Card, Field } from "./ui/misc";
+import { TranslateButton } from "./translate";
 import { ParametrosVersao, PublishDialog } from "./versions";
 
 export function MarkdownPreview({ markdown, revelar }: { markdown: string; revelar?: boolean }) {
@@ -36,7 +37,7 @@ function markdownCompleto(a: { titulo: string; subtitulo: string; corpo_markdown
   return `# ${a.titulo}\n\n${a.subtitulo ? `*${a.subtitulo}*\n\n` : ""}${a.corpo_markdown.trim()}\n`;
 }
 
-export function ArticleEditor({ artigo, novo }: { artigo: Artigo; novo: boolean }) {
+export function ArticleEditor({ artigo, novo, ocupado, onTraduzir }: { artigo: Artigo; novo: boolean; ocupado: boolean; onTraduzir: () => void }) {
   const qc = useQueryClient();
   const [titulo, setTitulo] = useState(artigo.titulo);
   const [subtitulo, setSubtitulo] = useState(artigo.subtitulo);
@@ -136,7 +137,8 @@ export function ArticleEditor({ artigo, novo }: { artigo: Artigo; novo: boolean 
               </Button>
             </>
           )}
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex flex-wrap gap-2">
+            <TranslateButton versao={artigo} disabled={sujo || ocupado} onStarted={onTraduzir} />
             {artigo.status === "rascunho" && (
               <Button variant="outline" onClick={() => status.mutate({ s: "pronto" })} disabled={sujo}><CircleDot /> Marcar como pronto</Button>
             )}

@@ -142,7 +142,7 @@ def _projeto_e_raiz(ctx: AppContext, projeto_id: int | None, caminho: str | None
     if projeto_id is None:
         raise AppError("validacao", "Informe `caminho` (pasta do projeto) ou `projeto_id`.", None, 422)
     p = ctx.projects.detalhe(projeto_id)
-    if p["origem"] == "local" and p["caminho_local"]:
+    if p["origem"] in ("local", "lab") and p["caminho_local"]:
         pasta = workspace.resolver(p["caminho_local"])
         return p, Path(pasta.caminho), pasta.head
     clone = Path(p["caminho_local"]) if p["caminho_local"] and p.get("clone_existe") else None

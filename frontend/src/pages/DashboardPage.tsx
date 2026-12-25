@@ -71,7 +71,7 @@ export default function DashboardPage() {
     <div className="space-y-8">
       <section>
         <h1 className="mb-1 text-2xl font-semibold tracking-tight">Seus projetos</h1>
-        <p className="mb-5 text-fg-muted">Cole um repositório, descreva o que você fez ou abra um projeto para revisar o post.</p>
+        <p className="mb-5 text-fg-muted">Cole um repositório, descreva o que você fez, puxe um lab ou abra um projeto para revisar o post.</p>
         <Composer podeGerar={podeGerar} />
       </section>
       <section className="space-y-4">

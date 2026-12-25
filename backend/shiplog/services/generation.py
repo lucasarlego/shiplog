@@ -12,7 +12,7 @@ from typing import Any, Callable
 from ..errors import AppError, nao_encontrado
 from ..storage.dao import Dao
 from ..storage.db import now_iso
-from . import metadata, prompts, schemas
+from . import metadata, prompts, schemas, traducao
 from . import repo as git
 from .llm.base import LLMProvider, LLMRequest
 from .llm.claude_cli import READ_ONLY_TOOLS
@@ -74,11 +74,7 @@ class GenerationService:
             raise AppError("artigo_requer_repositorio",
                            "Artigos do Medium precisam de um repositório: eles citam trechos reais de código.",
                            "Cadastre o repositório para gerar artigos com código real.", 409)
-        h = self.health()
-        if not h["pode_gerar_post"]:
-            msg = h["cli"]["mensagem"] or h["auth"]["mensagem"] or h["git"]["mensagem"] or "Claude Code indisponível."
-            acao = h["cli"]["comando_sugerido"] or h["auth"]["comando_sugerido"]
-            raise AppError("cli_indisponivel", msg, acao, 409)
+        h = self._exigir_cli()
         if tipo == "artigo" and not h["pode_gerar_artigo"]:
             raise AppError("skill_ausente", h["skill"]["mensagem"] or "Skill ausente.", h["skill"]["comando_sugerido"], 409)
         if base_versao_id is not None:
@@ -95,10 +91,35 @@ class GenerationService:
         self.enqueue(gid)
         return self.job(gid)
 
+    def _exigir_cli(self) -> dict[str, Any]:
+        h = self.health()
+        if not h["pode_gerar_post"]:
+            msg = h["cli"]["mensagem"] or h["auth"]["mensagem"] or h["git"]["mensagem"] or "Claude Code indisponível."
+            acao = h["cli"]["comando_sugerido"] or h["auth"]["comando_sugerido"]
+            raise AppError("cli_indisponivel", msg, acao, 409)
+        return h
+
+    def traduzir(self, tipo: str, versao_id: int, idioma: str) -> dict[str, Any]:
+        """Enfileira a tradução de uma versão (spec 011). Vale para qualquer projeto: só usa o texto salvo."""
+        v = self.versions.obter(tipo, versao_id)  # type: ignore[arg-type]
+        nomes = traducao.IDIOMAS_TRADUCAO
+        if idioma not in nomes:
+            raise AppError("validacao", "Idioma inválido.", f"Use um de: {', '.join(nomes)}.", 422)
+        params = self.versions.apresentar(tipo, v)["parametros"]  # type: ignore[arg-type,index]
+        if idioma == (v["traducao"] or params.get("idioma")):
+            raise AppError("validacao", "Esta versão já está nesse idioma.", "Escolha outro idioma.", 422)
+        self._exigir_cli()
+        gid = self.dao.criar_geracao(projeto_id=v["projeto_id"], tipo=tipo, parametros={**params, "idioma": idioma},
+                                     base_versao_id=versao_id, atualizar_repo=False, traducao=idioma)
+        self.enqueue(gid)
+        return self.job(gid)
+
     def retry(self, gid: int) -> dict[str, Any]:
         g = self.dao.geracao(gid)
         if not g:
             raise nao_encontrado("Geração")
+        if g["traducao"]:
+            return self.traduzir(g["tipo"], g["base_versao_id"], g["traducao"])
         return self.criar(g["projeto_id"], g["tipo"], g["parametros"], g["instrucoes_extras"], g["base_versao_id"],
                           g["atualizar_repo"], g["atualizacao"])
 
@@ -113,7 +134,7 @@ class GenerationService:
         out = {k: g.get(k) for k in (
             "id", "projeto_id", "tipo", "status", "commit_hash", "parametros", "instrucoes_extras", "erro",
             "erro_codigo", "acao_sugerida", "avisos", "resultado_id", "tentativas", "duracao_ms", "criado_em",
-            "iniciado_em", "finalizado_em", "base_versao_id", "atualizacao")}
+            "iniciado_em", "finalizado_em", "base_versao_id", "atualizacao", "traducao")}
         out["posicao_fila"] = self.posicao(g["id"]) if g["status"] == "na_fila" else 0
         return out
 
@@ -160,19 +181,31 @@ class GenerationService:
     def _executar(self, g: dict[str, Any], cancel: threading.Event, avisos: list[str], brutos: list[str]) -> None:
         gid, tipo = g["id"], g["tipo"]
         projeto = self.projects.obter(g["projeto_id"])
+        if g["traducao"]:
+            self._executar_traducao(g, cancel, avisos, brutos)
+            return
         if projeto["origem"] == "livre":
             self._executar_livre(g, projeto, cancel, avisos, brutos)
             return
         caminho = Path(projeto["caminho_local"])
 
-        # 1. Clone/atualização (RF-07, RF-09)
-        self._status(gid, "clonando", cancel)
-        precisa = not git.is_clone(caminho)
-        commit = git.garantir_clone(projeto["url_repo"], caminho, projeto["branch"],
-                                    atualizar=bool(g["atualizar_repo"]), cancel=cancel)
-        self.dao.atualizar_geracao(gid, commit_hash=commit)
-        self.projects.marcar_analise(projeto["id"], git.branch_atual(caminho), commit,
-                                     atualizado=precisa or bool(g["atualizar_repo"]))
+        lab = projeto["origem"] == "lab"
+        if lab:
+            # Spec 010: usa a cópia puxada da vitrine, que não é um repositório git.
+            commit = None
+            if not caminho.is_dir():
+                raise AppError("lab_sem_arquivos", "Os arquivos deste lab não estão na pasta de dados.",
+                               "Clique em \"Puxar de novo\" no projeto.", 409)
+            self.dao.atualizar_projeto(projeto["id"], ultima_analise_em=now_iso())
+        else:
+            # 1. Clone/atualização (RF-07, RF-09)
+            self._status(gid, "clonando", cancel)
+            precisa = not git.is_clone(caminho)
+            commit = git.garantir_clone(projeto["url_repo"], caminho, projeto["branch"],
+                                        atualizar=bool(g["atualizar_repo"]), cancel=cancel)
+            self.dao.atualizar_geracao(gid, commit_hash=commit)
+            self.projects.marcar_analise(projeto["id"], git.branch_atual(caminho), commit,
+                                         atualizado=precisa or bool(g["atualizar_repo"]))
         projeto = self.projects.obter(projeto["id"])
 
         # 2. Metadados (RF-08)
@@ -187,14 +220,14 @@ class GenerationService:
         base = self.dao.versao(TABELA[tipo], g["base_versao_id"]) if g["base_versao_id"] else None
         link_art = titulo_art = None
         if tipo == "post" and g["parametros"].get("incluir_link_artigo"):
-            pub = self.dao.publicada("artigos", projeto["id"])
+            pub = self.dao.publicada("artigos", projeto["id"], g["parametros"].get("idioma", ""))
             if pub and pub["link_medium"]:
                 link_art, titulo_art = pub["link_medium"], pub["titulo"]
         ctx = prompts.ContextoPrompt(
             nome=projeto["nome"], url=projeto["url_repo"], branch=projeto["branch"], commit=commit,
             notas=projeto["notas"], metadados=md, prompt_base=cfg["prompt_base"], perfil_voz=cfg["perfil_voz"], perfil_profissional=cfg["perfil_profissional"],
             parametros=g["parametros"], instrucoes_extras=g["instrucoes_extras"], versao_anterior=base,
-            link_artigo=link_art, titulo_artigo=titulo_art,
+            link_artigo=link_art, titulo_artigo=titulo_art, lab=projeto["descricao"] if lab else "",
         )
         schema = schemas.json_schema(tipo)
         prompt = (prompts.montar_prompt_post if tipo == "post" else prompts.montar_prompt_artigo)(ctx, schema)
@@ -235,9 +268,7 @@ class GenerationService:
         schema = schemas.json_schema("post")
         prompt = prompts.montar_prompt_post(ctx, schema)
         self.dao.atualizar_geracao(gid, prompt=prompt)
-        # Diretório de trabalho vazio, fora de qualquer repositório.
-        cwd = self.projects.repos_dir.parent / "workspace-livre"
-        cwd.mkdir(parents=True, exist_ok=True)
+        cwd = self._pasta_vazia()
         req = LLMRequest(prompt=prompt, cwd=cwd, tools=[], json_schema=schema, timeout_s=int(cfg["timeout_post_s"]),
                          allow_skills=False, model=cfg["modelo"] or None)
         dados = self._chamar_com_correcao(gid, "post", req, cwd, cancel, avisos, brutos)
@@ -246,13 +277,53 @@ class GenerationService:
         vid = self.versions.criar_gerada("post", projeto["id"], gid, rodada, dados, origem_id=g["base_versao_id"])
         self.dao.atualizar_geracao(gid, status="concluido", resultado_id=vid)
 
+    def _pasta_vazia(self) -> Path:
+        """Diretório de trabalho vazio, fora de qualquer repositório."""
+        cwd = self.projects.repos_dir.parent / "workspace-livre"
+        cwd.mkdir(parents=True, exist_ok=True)
+        return cwd
+
+    def _executar_traducao(self, g: dict[str, Any], cancel: threading.Event, avisos: list[str],
+                           brutos: list[str]) -> None:
+        """Traduz a versão base sem ferramentas nem repositório; o código citado volta igual (spec 011)."""
+        gid, tipo = g["id"], g["tipo"]
+        self._status(gid, "gerando", cancel)
+        base = self.versions.obter(tipo, g["base_versao_id"])
+        campo = traducao.CORPO[tipo]
+        original = {k: base[k] for k in traducao.TRADUZIVEIS[tipo]}
+        for de, para in self.dao.links_traduzidos(base["projeto_id"], g["traducao"]).items():
+            original[campo] = original[campo].replace(de, para)
+        original[campo], blocos = traducao.proteger(original[campo])
+        cfg = self.dao.config()
+        modelo = f"traducao_{tipo}"
+        schema = schemas.json_schema(modelo)
+        prompt = traducao.montar_prompt(tipo, original, g["traducao"], schema)
+        self.dao.atualizar_geracao(gid, prompt=prompt)
+        cwd = self._pasta_vazia()
+        req = LLMRequest(prompt=prompt, cwd=cwd, tools=[], json_schema=schema,
+                         timeout_s=int(cfg["timeout_post_s"] if tipo == "post" else cfg["timeout_artigo_s"]),
+                         allow_skills=False, model=cfg["modelo"] or None)
+        dados = self._chamar_com_correcao(gid, modelo, req, cwd, cancel, avisos, brutos,
+                                          lambda d: traducao.conferir(tipo, original, blocos, d))
+        dados[campo] = traducao.restaurar(dados[campo], blocos)
+        if tipo == "artigo":
+            dados["trechos_de_codigo"] = base["trechos_de_codigo"]
+        vid = self.versions.criar_gerada(tipo, base["projeto_id"], gid, base["rodada"], dados, origem_id=base["id"])
+        self.dao.atualizar_geracao(gid, status="concluido", resultado_id=vid)
+
     def _chamar_com_correcao(self, gid: int, tipo: str, req: LLMRequest, raiz: Path, cancel: threading.Event,
-                             avisos: list[str], brutos: list[str]) -> dict[str, Any]:
+                             avisos: list[str], brutos: list[str],
+                             conferir: Callable[[dict[str, Any]], list[str]] | None = None) -> dict[str, Any]:
+        def validar(data: Any) -> tuple[dict[str, Any] | None, list[str]]:
+            ok, erros = schemas.validar(tipo, data, raiz)
+            extras = conferir(ok) if ok is not None and conferir else []
+            return (None, extras) if extras else (ok, erros)
+
         r = self.provider.run(req, cancel)
         brutos.append(r.raw)
         self.dao.atualizar_geracao(gid, tentativas=1, codigo_saida=r.exit_code)
         self._falha(r)
-        dados, erros = schemas.validar(tipo, r.data, raiz) if r.data is not None else (None, ["a resposta não contém um objeto JSON"])
+        dados, erros = validar(r.data) if r.data is not None else (None, ["a resposta não contém um objeto JSON"])
         if dados is not None:
             return dados
 
@@ -270,7 +341,7 @@ class GenerationService:
         self.dao.atualizar_geracao(gid, tentativas=2, codigo_saida=r2.exit_code,
                                    prompt=req.prompt + SEPARADOR.format(n=2) + corr.prompt)
         self._falha(r2)
-        dados, erros2 = schemas.validar(tipo, r2.data, raiz) if r2.data is not None else (None, ["sem JSON"])
+        dados, erros2 = validar(r2.data) if r2.data is not None else (None, ["sem JSON"])
         if dados is None:
             raise AppError("schema_invalido", "A resposta do Claude ficou fora do formato mesmo após uma correção: "
                            + "; ".join(erros2[:5]), "Veja a resposta bruta nos detalhes e tente novamente.", 422)

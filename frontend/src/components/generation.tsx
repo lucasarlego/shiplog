@@ -25,6 +25,8 @@ export const OP_IDIOMA: Opcao[] = [
   { value: "pt", label: "Português" },
   { value: "en", label: "Inglês" },
 ];
+/** Idiomas em que uma versão pode estar: os da geração e os da tradução (spec 011). */
+export const OP_IDIOMA_VERSAO: Opcao[] = [...OP_IDIOMA, { value: "es", label: "Espanhol" }];
 export const OP_PUBLICO: Opcao[] = [
   { value: "iniciante", label: "Iniciante" },
   { value: "intermediario", label: "Intermediário" },
@@ -147,7 +149,7 @@ export function GenerationPanel({
           <Switch checked={atualizacao} onCheckedChange={setAtualizacao} />
         </label>
       )}
-      {tipo === "artigo" && (
+      {tipo === "artigo" && projeto.origem !== "lab" && (
         <div className="flex items-center justify-between gap-3 text-sm">
           <Label htmlFor="atualizar-repo" className="text-fg">Atualizar repositório antes</Label>
           <Switch id="atualizar-repo" checked={atualizarRepo} onCheckedChange={setAtualizarRepo} />
