@@ -9,7 +9,22 @@ Cada lab da vitrine vira um projeto separado no Shiplog, com post do LinkedIn e 
 3. No projeto, abra **Artigo do Medium** ou **Post do LinkedIn**, escolha os parâmetros e clique em **Gerar**.
 4. Revise, publique e marque como **publicado**, com o link. Com o artigo publicado, o post pode incluir o link dele.
 
-Puxar não gera texto, então não gasta a sua cota do Claude.
+Puxar pelo botão não gera texto, então não gasta a sua cota do Claude.
+
+## Receber sozinho, quando o lab é finalizado
+
+1. Na vitrine, abra **Integrações** e cadastre `http://127.0.0.1:8765/api/webhooks/labs`, sem segredo.
+2. Marque **Enviar sozinho**.
+
+Quando um lab passa para `finished`, a vitrine avisa o Shiplog, que puxa o lab e põe o artigo e o post na fila, com os
+parâmetros padrão das **Configurações**. Isso usa a sua cota do Claude: são duas gerações por lab.
+
+- **Uma vez por lab.** Mudanças seguintes atualizam o código e o contexto, sem gerar de novo. Para isso, use **Gerar**.
+- **Os labs já finalizados também contam:** ao marcar a opção, os que ainda não têm textos entram na fila.
+- **Os dois apps precisam estar abertos.** Com o Shiplog fechado, a vitrine tenta de novo a cada 5 minutos.
+- **Preencha `repository` antes de finalizar**, para o artigo já sair com o link.
+
+Nada é publicado: você revisa e publica.
 
 ## O que vem
 

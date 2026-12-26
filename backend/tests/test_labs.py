@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import wait_job
+from conftest import POST_OK, wait_job
 from shiplog.app import create_app
 
 LAB = {
@@ -151,3 +151,51 @@ def test_contexto_do_mcp_pelo_id(client):
     p = puxar(client)
     c = client.post("/api/context/artigo", json={"projeto_id": p["id"]}).json()
     assert "Exclusão indevida" in c["instrucoes"] and c["material"]["caminho"] == p["caminho_local"]
+
+
+def avisar(client, tipo="lab.updated", esperado=200, **kw):
+    dados = {"lab": {"id": "langchain-05", "files": "ignorado"}} if tipo == "lab.updated" else {}
+    r = client.post("/api/webhooks/labs", json={"id": "evt_1", "type": tipo, "data": dados}, **kw)
+    assert r.status_code == esperado, r.text
+    return r.json()
+
+
+def test_lab_finalizado_gera_artigo_e_post_uma_vez(client, ctx, fake_cli, vitrine):
+    fake_cli.set([{"structured": ARTIGO}, {"structured": POST_OK}])
+    r = avisar(client)
+    assert r["message"] == "Artigo e post na fila."
+    pid = int(r["url"].rsplit("/", 1)[1])
+    assert r["url"] == f"http://testserver/projetos/{pid}"
+    geracoes = [wait_job(ctx, g["id"]) for g in ctx.dao.listar_geracoes(pid)]
+    assert sorted((g["tipo"], g["status"]) for g in geracoes) == [("artigo", "concluido"), ("post", "concluido")]
+    vitrine.lab["repository"] = "https://github.com/x/projeto"
+    assert avisar(client)["message"] == "Projeto atualizado, sem gerar textos."
+    assert len(ctx.dao.listar_geracoes(pid)) == 2 and ctx.dao.projeto(pid)["url_repo"] == "https://github.com/x/projeto"
+
+
+def test_lab_em_andamento_e_ping_nao_geram(client, ctx, vitrine):
+    assert avisar(client, "ping") == {"message": "Shiplog conectado."}
+    assert client.get("/api/projects").json() == []
+    vitrine.lab["status"] = "in development"
+    pid = int(avisar(client)["url"].rsplit("/", 1)[1])
+    assert ctx.dao.listar_geracoes(pid) == []
+
+
+def test_sem_claude_o_aviso_falha_e_a_nova_tentativa_gera(client, ctx, monkeypatch):
+    saude = ctx.generation.health
+    monkeypatch.setattr(ctx.generation, "health", lambda: {**saude(), "pode_gerar_post": False})
+    assert avisar(client, esperado=409)["erro"]["codigo"] == "cli_indisponivel"
+    monkeypatch.setattr(ctx.generation, "health", saude)
+    assert avisar(client)["message"] == "Artigo e post na fila."
+
+
+def test_aviso_recusa_paginas_do_navegador(client):
+    avisar(client, esperado=403, headers={"origin": "https://malicioso.example"})
+    corpo = '{"type": "ping"}'
+    assert client.post("/api/webhooks/labs", content=corpo, headers={"content-type": "text/plain"}).status_code in (403, 422)
+
+
+def test_o_texto_apresenta_um_projeto_individual(client):
+    descricao = puxar(client)["descricao"]
+    assert "projeto individual" in descricao and "não diga que é um lab" in descricao
+    assert "guia de estudo" not in descricao

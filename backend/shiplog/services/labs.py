@@ -1,7 +1,8 @@
 """Labs puxados da vitrine de agentes (spec 010).
 
 A vitrine entrega um pacote por lab: textos, problemas resolvidos, código, guia e histórico. O código vai para a pasta
-de dados e a geração lê essa cópia, como faz com um clone. Puxar nunca gera texto: isso gasta a cota do Claude.
+de dados e a geração lê essa cópia, como faz com um clone. Puxar nunca gera texto, porque isso gasta a cota do Claude:
+quem gera é o usuário, na tela, ou o aviso de lab finalizado (api/labs.py).
 """
 
 from __future__ import annotations
@@ -104,26 +105,27 @@ def descrever(lab: Lab) -> str:
     """O que a geração precisa saber e que não está nos arquivos."""
     t = _pt(lab.texts)
     partes = [
-        "Este projeto é um lab de estudo do autor, " + ("já finalizado." if lab.status == "finished" else
-                                                        "ainda em desenvolvimento.")
-        + " Os dados de exemplo são fictícios: não os apresente como resultado ou cliente real.",
+        "Este é um projeto individual do autor, " + ("já finalizado." if lab.status == "finished" else
+                                                    "ainda em desenvolvimento.")
+        + " Apresente-o assim: não diga que é um lab, um exercício ou parte de um estudo, nem cite a vitrine."
+        " Os dados de exemplo são fictícios: não os apresente como resultado ou cliente real.",
         f"Feito com {lab.framework.name} {lab.framework.version or ''}".rstrip()
         + (f" e o modelo {lab.model}" if lab.model else "") + ".",
         *([t.technical.summary] if t.technical else []),
-        f"O agente do lab: {t.name}. {t.summary}".strip(),
+        f"O agente: {t.name}. {t.summary}".strip(),
     ]
     if lab.techniques:
         itens = [(x, _pt(x.texts)) for x in lab.techniques]
-        partes.append("Problemas que o lab resolve:\n" + "\n".join(
+        partes.append("Problemas que o projeto resolve:\n" + "\n".join(
             f"- {p.problem}: {p.solution} (`{x.name}` em {x.file}"
             + (f"; já vem pronto no {lab.framework.name})" if x.built_in else ")") for x, p in itens))
     if lab.technologies:
         partes.append("Tecnologias: " + ", ".join(lab.technologies) + ".")
     if lab.guide_text.strip():
-        partes.append(f"O guia de estudo que deu origem ao lab está em `{GUIA}`, com conceitos, tradeoffs e armadilhas. "
-                      "Use-o como apoio; os trechos de código devem vir dos arquivos do lab.")
+        partes.append(f"Há notas técnicas em `{GUIA}`, com conceitos, tradeoffs e armadilhas. Use-as como apoio, sem citá-las; "
+                      "os trechos de código devem vir dos arquivos do projeto.")
     if lab.development.commits:
-        partes.append("Commits do lab:\n" + "\n".join(f"- {c.date[:10]}: {c.message}" for c in lab.development.commits))
+        partes.append("Commits do projeto:\n" + "\n".join(f"- {c.date[:10]}: {c.message}" for c in lab.development.commits))
     return "\n\n".join(partes)
 
 
@@ -197,4 +199,4 @@ class LabService:
         self.dao.atualizar_projeto(pid, descricao=descrever(lab), url_repo=lab.repository, caminho_local=str(destino),
                                    arquivado=False)
         log.info("Lab %s puxado para o projeto %s", lab_id, pid)
-        return {**self.projects.detalhe(pid), "criado": p is None}
+        return {**self.projects.detalhe(pid), "criado": p is None, "finalizado": lab.status == "finished"}

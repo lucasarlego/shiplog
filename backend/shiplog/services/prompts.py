@@ -110,12 +110,12 @@ def _bloco_livre(ctx: ContextoPrompt) -> str:
 
 def _repositorio_lab(ctx: ContextoPrompt) -> str:
     if ctx.url:
-        return f"{ctx.url} (público, só deste lab: convide o leitor a conhecer o código por este link)"
+        return f"{ctx.url} (público, só deste projeto: convide o leitor a conhecer o código por este link)"
     return "(privado: não coloque link nem diga que o código está disponível)"
 
 
 def _bloco_lab(ctx: ContextoPrompt) -> list[str]:
-    return ["\n### Sobre o lab", ctx.lab.strip()] if ctx.lab.strip() else []
+    return ["\n### Sobre o projeto", ctx.lab.strip()] if ctx.lab.strip() else []
 
 
 def _bloco_sessao(ctx: ContextoPrompt) -> str:
